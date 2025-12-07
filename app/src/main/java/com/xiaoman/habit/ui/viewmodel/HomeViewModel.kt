@@ -6,12 +6,16 @@ import com.xiaoman.habit.data.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 // -------------------------
 // UI State
 // -------------------------
 data class HomeUiState(
     val habits: List<HabitItemUi> = emptyList(),
+    val currentDate: LocalDate = LocalDate.now(),
+    val displayDate: String = "今天",  // 新：预计算显示文本
+    val isToday: Boolean = true,      // 新：是否今天（控制 toggle 启用）
     val showAddDialog: Boolean = false,
     val showEditDialog: Boolean = false,
     val editingHabit: Habit? = null,
@@ -22,7 +26,7 @@ data class HomeUiState(
 data class HabitItemUi(
     val id: Long,
     val name: String,
-    val checkedToday: Boolean,
+    val checked: Boolean,  // 新：泛化为基于 currentDate
     val streak: Int
 )
 
@@ -31,35 +35,52 @@ class HomeViewModel(
 ) : ViewModel() {
 
     private val today = LocalDate.now()
+    private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
     // 内部可变 State
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    // 监听数据库 + currentDate 变化
     init {
-        // 自动监听数据库变化
         viewModelScope.launch {
-            dao.getAllWithCheckInsFlow()
-                .map { list ->
-                    list.map { h ->
-                        val checkIns = h.checkIns.map { it.date }
-                        val checked = checkIns.contains(today)
-                        val streak = calculateStreak(
-                            sortedDatesDescending = checkIns.sortedDescending(),
-                            today = today
-                        )
+            combine(
+                _uiState.map { it.currentDate },  // currentDate 变化触发
+                dao.getAllWithCheckInsFlow()
+            ) { currentDate, list ->
+                val isToday = (currentDate == today)
+                val displayDate = when {
+                    currentDate == today -> "今天"
+                    currentDate == today.minusDays(1) -> "昨天"
+                    else -> currentDate.format(dateFormatter)
+                }
 
-                        HabitItemUi(
-                            id = h.habit.id,
-                            name = h.habit.name,
-                            checkedToday = checked,
-                            streak = streak
-                        )
-                    }
+                val habitsUi = list.map { h ->
+                    val checkIns = h.checkIns.map { it.date }.sortedDescending()
+                    val checked = checkIns.contains(currentDate)
+                    val streak = calculateStreak(
+                        sortedDatesDescending = checkIns,
+                        referenceDate = currentDate
+                    )
+
+                    HabitItemUi(
+                        id = h.habit.id,
+                        name = h.habit.name,
+                        checked = checked,
+                        streak = streak
+                    )
                 }
-                .collect { habitsUi ->
-                    _uiState.update { it.copy(habits = habitsUi) }
-                }
+
+                // 返回新 UiState（保留其他字段）
+                _uiState.value.copy(
+                    habits = habitsUi,
+                    currentDate = currentDate,
+                    displayDate = displayDate,
+                    isToday = isToday
+                )
+            }.collect { newState ->
+                _uiState.value = newState
+            }
         }
     }
 
@@ -69,11 +90,15 @@ class HomeViewModel(
 
     fun onToggleHabit(id: Long) {
         viewModelScope.launch {
+            val currentDate = uiState.value.currentDate  // 关键：用当前显示的日期，而不是 today
             val habitUi = uiState.value.habits.find { it.id == id } ?: return@launch
-            if (habitUi.checkedToday) {
-                dao.deleteCheckIn(id, today)
+
+            if (habitUi.checked) {
+                // 取消打卡（删除对应日期的记录）
+                dao.deleteCheckIn(id, currentDate)
             } else {
-                dao.insertCheckIn(CheckIn(habitId = id, date = today))
+                // 添加打卡（插入对应日期的记录）
+                dao.insertCheckIn(CheckIn(habitId = id, date = currentDate))
             }
         }
     }
@@ -103,6 +128,20 @@ class HomeViewModel(
             dao.updateHabit(target.copy(name = text))
         }
         closeDialogs()
+    }
+
+    // 新：日期切换
+    fun prevDay() {
+        _uiState.update { it.copy(currentDate = it.currentDate.minusDays(1)) }
+    }
+
+    fun nextDay() {
+        _uiState.update { it.copy(currentDate = it.currentDate.plusDays(1)) }
+    }
+
+    // 新添加：外部设置日期（用于导航参数）
+    fun setDate(date: LocalDate) {
+        _uiState.update { it.copy(currentDate = date) }
     }
 
     // -------------------------
@@ -140,24 +179,23 @@ class HomeViewModel(
 }
 
 // -------------------------
-// streak 计算（从 UI 移到 ViewModel）
+// streak 计算（泛化为基于参考日期）
 // -------------------------
-fun calculateStreak(sortedDatesDescending: List<LocalDate>, today: LocalDate): Int {
-    if (sortedDatesDescending.isEmpty()) return 0
+fun calculateStreak(sortedDatesDescending: List<LocalDate>, referenceDate: LocalDate): Int {
+    if (sortedDatesDescending.isEmpty() || !sortedDatesDescending.contains(referenceDate)) return 0
 
-    var streak = 1  // 至少有最近一次打卡
-    var expected = sortedDatesDescending.first().minusDays(1)  // 从最近日期往前一天开始检查
+    var streak = 0
+    var expected = referenceDate
 
-    // 从第二个日期开始迭代（因为第一个已计入）
-    for (i in 1 until sortedDatesDescending.size) {
-        val date = sortedDatesDescending[i]
+    for (date in sortedDatesDescending) {
         if (date == expected) {
             streak++
             expected = expected.minusDays(1)
-        } else if (date.isBefore(expected)) {
-            break  // 遇到断开，直接停止
+        } else if (date.isAfter(expected)) {
+            // 跳过未来日期（理论上不会，但防御）
+        } else {
+            break
         }
-        // 如果 date > expected（未来日期，不可能，因为是降序），忽略
     }
     return streak
 }

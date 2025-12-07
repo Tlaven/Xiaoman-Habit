@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBackIos
+import androidx.compose.material.icons.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material3.*
@@ -15,19 +17,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavController
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavBackStackEntry
 import com.xiaoman.habit.data.Habit
 import com.xiaoman.habit.data.DatabaseProvider
 import com.xiaoman.habit.ui.viewmodel.HomeViewModel
 import com.xiaoman.habit.ui.viewmodel.HomeViewModelFactory
 import com.xiaoman.habit.ui.viewmodel.HomeUiState
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen() {
+fun HomeScreen(
+    navBackStackEntry: NavBackStackEntry? = null  // 可选参数，用于解析 date
+) {
 
     // -----------------------------
     // 注入 Dao → ViewModel
@@ -38,6 +43,19 @@ fun HomeScreen() {
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModelFactory(dao)
     )
+
+    // 如果有导航参数，解析 date 并设置到 ViewModel
+    LaunchedEffect(navBackStackEntry) {
+        val dateStr = navBackStackEntry?.arguments?.getString("date")
+        if (dateStr != null) {
+            try {
+                val date = LocalDate.parse(dateStr)  // 解析 ISO 格式
+                viewModel.setDate(date)
+            } catch (e: Exception) {
+                // 忽略无效日期
+            }
+        }
+    }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -50,6 +68,14 @@ fun HomeScreen() {
     ) { paddingValues ->
 
         Column(Modifier.padding(paddingValues)) {
+
+            // 新：日期切换组件
+            DateSwitcher(
+                displayDate = uiState.displayDate,
+                isToday = uiState.isToday,
+                onPrev = viewModel::prevDay,
+                onNext = viewModel::nextDay
+            )
 
             if (uiState.habits.isEmpty()) {
                 EmptyHint()
@@ -79,22 +105,66 @@ fun HomeScreen() {
             EditHabitDialog(
                 habit = editingHabit,
                 text = uiState.editText,
-                onTextChange = { viewModel.updateEditText(it) },
-                onSave = { viewModel.onSaveHabitName() },
-                onDelete = { viewModel.onDeleteHabit() },
+                onTextChange = viewModel::updateEditText,
+                onSave = viewModel::onSaveHabitName,
+                onDelete = viewModel::onDeleteHabit,
                 onCancel = { viewModel.closeDialogs() }
             )
         }
     }
 }
 
+
+// 日期切换组件
+@Composable
+private fun DateSwitcher(
+    displayDate: String,
+    isToday: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onPrev) {
+            Icon(Icons.Default.ArrowBackIos, contentDescription = "前一天")
+        }
+
+        Text(
+            text = displayDate,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        IconButton(
+            onClick = onNext,
+            enabled = !isToday  // 已是今天则禁用
+        ) {
+            Icon(Icons.Default.ArrowForwardIos, contentDescription = "后一天")
+        }
+    }
+}
+
 @Composable
 private fun EmptyHint() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("点击右下角 + 添加第一个习惯吧~", fontSize = 18.sp)
+        Text(
+            "暂无习惯",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Text(
+            "点击 + 添加第一个习惯吧！",
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }
 
@@ -105,18 +175,13 @@ private fun HabitList(
     onLongPress: (Habit) -> Unit
 ) {
     LazyColumn {
-        items(
-            uiState.habits,
-            key = { it.id } // 稳定 key
-        ) { item ->
-
-            HabitItem(
+        items(uiState.habits, key = { it.id }) { item ->
+            HabitListItem(
                 name = item.name,
-                checked = item.checkedToday,
+                checked = item.checked,
                 streak = item.streak,
-                onToggle = { onToggle(item.id) },
+                onClick = { onToggle(item.id) },
                 onLongPress = {
-                    // 为 edit dialog 需要 Habit 原始模型
                     onLongPress(Habit(id = item.id, name = item.name))
                 }
             )
@@ -125,20 +190,20 @@ private fun HabitList(
 }
 
 @Composable
-private fun HabitItem(
+private fun HabitListItem(
     name: String,
     checked: Boolean,
     streak: Int,
-    onToggle: () -> Unit,
+    onClick: () -> Unit,
     onLongPress: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(12.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { onToggle() },
+                    onTap = { onClick() },
                     onLongPress = { onLongPress() }
                 )
             },

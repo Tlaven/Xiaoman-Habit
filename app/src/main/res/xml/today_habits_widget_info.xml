@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android">
+    <initialLayout>@layout/glance_default_loading_layout</initialLayout>
+    <description>小满·今日打卡进度</description>
+    <minWidth>250dp</minWidth>
+    <minHeight>110dp</minHeight>
+    <updatePeriodMillis>1800000</updatePeriodMillis>
+    <previewImage>@drawable/widget_preview</previewImage>
+</appwidget-provider>

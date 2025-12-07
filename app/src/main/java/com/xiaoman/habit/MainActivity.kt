@@ -16,6 +16,8 @@ import com.xiaoman.habit.ui.screen.CalendarScreen
 import com.xiaoman.habit.ui.screen.HomeScreen
 import com.xiaoman.habit.ui.screen.StatsScreen
 import com.xiaoman.habit.ui.theme.XiaomanTheme
+import androidx.navigation.navArgument
+import androidx.navigation.NavType
 
 /**
  * App 的真正入口：
@@ -67,8 +69,20 @@ fun XiaomanApp() {
             startDestination = BottomNavScreen.Home.route,
             modifier = Modifier.padding(paddingValues)
         ) {
-            composable(BottomNavScreen.Home.route) { HomeScreen() }
-            composable(BottomNavScreen.Calendar.route) { CalendarScreen() }
+            composable(
+                "home?date={date}",  // 支持可选 date 参数
+                arguments = listOf(
+                    navArgument("date") {
+                        type = NavType.StringType
+                        nullable = true
+                    }
+                )
+            ) { entry ->
+                HomeScreen(navBackStackEntry = entry)  // 传入 entry 以解析参数
+            }
+            composable(BottomNavScreen.Calendar.route) {
+                CalendarScreen(navController = navController)  // 传入 navController 以支持跳转
+            }
             composable(BottomNavScreen.Stats.route) { StatsScreen() }
         }
     }

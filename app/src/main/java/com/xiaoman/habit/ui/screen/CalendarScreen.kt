@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import com.xiaoman.habit.data.DatabaseProvider
-import com.xiaoman.habit.ui.viewmodel.CalendarUiState
 import com.xiaoman.habit.ui.viewmodel.CalendarViewModel
 import com.xiaoman.habit.ui.viewmodel.CalendarViewModelFactory
 import java.time.LocalDate
@@ -29,7 +29,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
-fun CalendarScreen() {
+fun CalendarScreen(
+    navController: NavController? = null
+) {
     // 注入 Dao → ViewModel
     val context = LocalContext.current
     val dao = remember { DatabaseProvider.getDatabase(context).habitDao() }
@@ -81,12 +83,20 @@ fun CalendarScreen() {
                     date = date,
                     isToday = date == today,
                     completionRate = completionRate,
-                    onClick = { /* TODO: 可添加弹出详情对话框 */ }
+                    onClick = {
+                        // 新：点击跳转到 HomeScreen，并传递日期，使用popUpTo + launchSingleTop避免stack问题
+                        navController?.navigate("home?date=${date.toString()}") {
+                            popUpTo(navController.graph.startDestinationId)
+                            launchSingleTop = true
+                        }
+                    }
                 )
             }
         }
     }
 }
+
+// ... (其他函数如 CalendarHeader、CalendarWeekRow、DayCell 等不变)
 
 @Composable
 private fun CalendarHeader(
