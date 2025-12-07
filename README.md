@@ -143,16 +143,7 @@ CheckIn(id, habitId, date)
 * 流式监听习惯完成情况
 * 连续天数（Streak）自动计算
 * 月度完成率统计
-
-### 📌 **统计图表（vico）**
-
-StatsScreen 使用：
-
-* ChartEntryModelProducer
-* LineChart.LineSpec
-* AxisValueFormatter（格式化百分比与日期）
-
-绘制本月每日完成率折线图。
+* 绘制本月每日完成率曲线图
 
 ---
 
@@ -162,7 +153,7 @@ StatsScreen 使用：
 2. 克隆仓库：
 
    ```bash
-   git clone https://github.com/你的用户名/小满.git
+   git clone https://github.com/Tlaven/Xiaoman.git
    ```
 3. 打开项目
 4. 自动安装依赖（Compose、Room、vico 等）
